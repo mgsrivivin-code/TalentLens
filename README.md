@@ -1,32 +1,51 @@
 # TalentLens
 
-AI-Powered Smart Resume Screening and Candidate Matching Platform.
+AI-powered Smart Resume Screener and Candidate Matching Platform.
 
-## Project Status
+## Overview
 
-?? Under Development
+TalentLens is a full-stack resume screening application that helps recruiters analyze resumes against job descriptions.
 
-## Objective
+The system:
 
-TalentLens intelligently parses resumes, extracts structured candidate information, and matches candidates against job descriptions using AI-powered semantic analysis.
+- Accepts PDF and DOCX resumes
+- Extracts candidate information
+- Extracts skills, education, experience, and projects
+- Analyzes resumes against job descriptions
+- Uses Google Gemini for semantic resume-job matching
+- Generates a match score from 1–10
+- Identifies matched and missing skills
+- Provides a concise hiring recommendation
+- Stores candidate and ranking information in MongoDB
+- Provides candidate ranking and ranking history
+- Provides a frontend dashboard for interacting with the system
 
-## Planned Features
+## Assignment Objective
 
-- Resume PDF/Text processing
-- Structured candidate data extraction
-- Job description analysis
-- AI-powered candidate matching
-- Match scoring and explanations
-- Candidate ranking and shortlisting
-- Recruiter dashboard
-- Database storage
+Intelligently parse resumes, extract skills, and match them with job descriptions using an LLM.
 
-## Technology
+## Architecture
 
-- Next.js
-- Node.js
-- Express
-- TypeScript
-- MongoDB
-- LLM API
-
+```text
+                    TalentLens
+                        |
+          +-------------+-------------+
+          |                           |
+      Frontend                     Backend
+      React + Vite             Node.js + Express
+          |                           |
+          |                    Resume Processing
+          |                           |
+          |                 PDF / DOCX Extraction
+          |                           |
+          |                    Resume Parser
+          |                           |
+          |                    Gemini LLM API
+          |                           |
+          |                    Match Analysis
+          |                           |
+          |                    Candidate Ranking
+          |                           |
+          +---------- API ------------+
+                                      |
+                                   MongoDB
