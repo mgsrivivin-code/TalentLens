@@ -1,94 +1,32 @@
-import { Router, Request, Response } from "express";
-import {
-  generateCandidateRanking,
-  getLatestCandidateRanking,
-} from "../services/rankingService.js";
+import { Router, type Request, type Response } from "express";
+import RankingHistory from "../models/RankingHistory.js";
+import { getRanking } from "../services/rankingService.js";
+import { requireObjectId } from "../utils/http.js";
 
 const router = Router();
 
-/*
- * GET /api/ranking
- *
- * Generates a fresh ranking from the candidates
- * already stored in MongoDB.
- */
-router.get(
-  "/",
-  async (
-    _req: Request,
-    res: Response
-  ) => {
-    try {
-      const candidates =
-        await generateCandidateRanking();
+async function send(res: Response, jobId?: string) {
+  const candidates = await getRanking(jobId);
+  res.json({
+    success: true,
+    message: candidates.length ? "Candidate ranking generated." : "No candidates found.",
+    count: candidates.length,
+    candidates,
+  });
+}
 
-      return res.status(200).json({
-        success: true,
-        message:
-          candidates.length > 0
-            ? "Candidate ranking generated successfully."
-            : "No candidates found.",
-        count: candidates.length,
-        candidates,
-      });
-    } catch (error) {
-      console.error(
-        "GET /api/ranking error:",
-        error
-      );
+const list = async (req: Request, res: Response) => {
+  const jobId = req.query.jobId ? requireObjectId(req.query.jobId, "jobId") : undefined;
+  await send(res, jobId);
+};
 
-      return res.status(500).json({
-        success: false,
-        message:
-          "Failed to generate candidate ranking.",
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unknown ranking error.",
-      });
-    }
-  }
-);
-
-/*
- * GET /api/ranking/latest
- *
- * Returns the latest saved ranking history.
- */
-router.get(
-  "/latest",
-  async (
-    _req: Request,
-    res: Response
-  ) => {
-    try {
-      const candidates =
-        await getLatestCandidateRanking();
-
-      return res.status(200).json({
-        success: true,
-        message:
-          "Latest candidate ranking retrieved successfully.",
-        count: candidates.length,
-        candidates,
-      });
-    } catch (error) {
-      console.error(
-        "GET /api/ranking/latest error:",
-        error
-      );
-
-      return res.status(500).json({
-        success: false,
-        message:
-          "Failed to retrieve latest candidate ranking.",
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unknown ranking error.",
-      });
-    }
-  }
-);
+router.get("/", list);
+router.get("/latest", list);
+router.get("/jobs/:jobId", async (req, res) => send(res, requireObjectId(req.params.jobId, "jobId")));
+router.get("/jobs/:jobId/history", async (req, res) => {
+  const jobId = requireObjectId(req.params.jobId, "jobId");
+  const history = await RankingHistory.find({ jobId }).sort({ createdAt: -1 }).limit(500).lean();
+  res.json({ success: true, history });
+});
 
 export default router;

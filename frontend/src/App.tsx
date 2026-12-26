@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, FormEvent } from "react";
+import CandidateCard, { type SavedCandidate } from "./components/CandidateCard";
+import { apiRequest } from "./services/api";
 
 interface ResumeData {
   name: string;
@@ -37,6 +39,9 @@ interface ApiResponse {
   fileType?: string;
   candidateId?: string;
   candidateName?: string;
+  resumeVersion?: number;
+  jobId?: string;
+  analysisError?: string | null;
   resume?: ResumeData;
   job?: JobData;
   analysis?: AnalysisData;
@@ -50,6 +55,7 @@ interface RankingCandidate {
   matchedSkills: string[];
   missingSkills: string[];
   recommendation: string;
+  jobTitle?: string;
 }
 
 interface RankingApiResponse {
@@ -59,9 +65,6 @@ interface RankingApiResponse {
   candidates?: RankingCandidate[];
   error?: string;
 }
-
-const API_URL = "http://localhost:5000/api/resume/analyze";
-const RANKING_API_URL = "http://localhost:5000/api/ranking";
 
 const emptyResume: ResumeData = {
   name: "",
@@ -106,6 +109,12 @@ function App() {
   const [showRanking, setShowRanking] =
     useState(false);
 
+  const [candidate, setCandidate] =
+    useState<SavedCandidate | null>(null);
+  const [analysisError, setAnalysisError] = useState("");
+  const [jobs, setJobs] = useState<{ _id: string; title: string }[]>([]);
+  const [rankingJobId, setRankingJobId] = useState("");
+
   const selectFile = (selectedFile: File | null) => {
     setError("");
     setSuccessMessage("");
@@ -114,11 +123,8 @@ function App() {
       return;
     }
 
-    if (
-      selectedFile.type !== "application/pdf" &&
-      !selectedFile.name.toLowerCase().endsWith(".pdf")
-    ) {
-      setError("Please upload a PDF resume.");
+    if (!/\.(pdf|docx)$/i.test(selectedFile.name)) {
+      setError("Please upload a PDF or DOCX resume.");
       return;
     }
 
@@ -230,7 +236,7 @@ function App() {
 
     if (!file) {
       setError(
-        "Please upload your resume PDF first."
+        "Please upload your resume first."
       );
       return;
     }
@@ -262,33 +268,18 @@ function App() {
         jobDescription.trim()
       );
 
-      const response = await fetch(
-        API_URL,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
+      const data = await apiRequest<ApiResponse>("/resume/analyze", {
+        method: "POST",
+        body: formData,
+      });
 
-      let data: ApiResponse;
-
-      try {
-        data = await response.json();
-      } catch {
-        throw new Error(
-          "The backend returned an invalid response. Check that the backend is running."
-        );
-      }
-
-      if (
-        !response.ok ||
-        !data.success
-      ) {
-        throw new Error(
-          data.message ||
-            `Resume analysis failed with status ${response.status}.`
-        );
-      }
+      setCandidate({
+        id: data.candidateId ?? "",
+        name: data.candidateName ?? "",
+        email: data.resume?.email ?? "",
+        resumeVersion: data.resumeVersion ?? 1,
+      });
+      setAnalysisError(data.analysisError ?? "");
 
       setResume(
         data.resume
@@ -334,35 +325,16 @@ function App() {
         setFileName(data.fileName);
       }
 
-      setSuccessMessage(
-        data.message ||
-          "Resume analyzed successfully."
-      );
-
-      try {
-        const rankingResponse =
-          await fetch(RANKING_API_URL);
-
-        if (rankingResponse.ok) {
-          const rankingData: RankingApiResponse =
-            await rankingResponse.json();
-
-          if (rankingData.success) {
-            setRanking(
-              rankingData.candidates ?? []
-            );
-          }
-        }
-      } catch (rankingFetchError) {
-        console.error(
-          "Ranking refresh error:",
-          rankingFetchError
-        );
+      if (!data.analysisError) {
+        setSuccessMessage(data.message);
       }
+
+      // Show the ranking for the job that was just analyzed.
+      await loadCandidateRanking(data.jobId ?? "", false);
 
       setTimeout(() => {
         document
-          .getElementById("results")
+          .getElementById(data.analysisError ? "saved-candidate" : "results")
           ?.scrollIntoView({
             behavior: "smooth",
           });
@@ -373,88 +345,49 @@ function App() {
         err
       );
 
-      if (
-        err instanceof TypeError &&
-        err.message.includes("Failed to fetch")
-      ) {
-        setError(
-          "Unable to connect to the backend. Make sure your backend is running on http://localhost:5000."
-        );
-      } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to connect to the backend."
-        );
-      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to connect to the backend."
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const loadCandidateRanking = async () => {
+  const loadCandidateRanking = async (
+    jobId: string = rankingJobId,
+    reveal = true
+  ) => {
     setRankingError("");
     setRankingLoading(true);
-    setShowRanking(true);
+    setRankingJobId(jobId);
+    if (reveal) setShowRanking(true);
 
     try {
-      const response =
-        await fetch(RANKING_API_URL);
+      const [data, jobData] = await Promise.all([
+        apiRequest<RankingApiResponse>(
+          jobId ? `/ranking?jobId=${jobId}` : "/ranking"
+        ),
+        apiRequest<{ jobs: { _id: string; title: string }[] }>("/jobs"),
+      ]);
 
-      let data: RankingApiResponse;
+      setRanking(data.candidates ?? []);
+      setJobs(jobData.jobs);
 
-      try {
-        data = await response.json();
-      } catch {
-        throw new Error(
-          "The ranking backend returned an invalid response."
-        );
+      if (reveal) {
+        setTimeout(() => {
+          document
+            .getElementById("candidate-ranking")
+            ?.scrollIntoView({ behavior: "smooth" });
+        }, 100);
       }
-
-      if (
-        !response.ok ||
-        !data.success
-      ) {
-        throw new Error(
-          data.message ||
-            data.error ||
-            "Failed to load candidate ranking."
-        );
-      }
-
-      setRanking(
-        data.candidates ?? []
-      );
-
-      setTimeout(() => {
-        document
-          .getElementById(
-            "candidate-ranking"
-          )
-          ?.scrollIntoView({
-            behavior: "smooth",
-          });
-      }, 100);
     } catch (err) {
-      console.error(
-        "Candidate ranking error:",
-        err
+      setRankingError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load candidate ranking."
       );
-
-      if (
-        err instanceof TypeError &&
-        err.message.includes("Failed to fetch")
-      ) {
-        setRankingError(
-          "Unable to connect to the ranking API. Make sure the backend is running on http://localhost:5000."
-        );
-      } else {
-        setRankingError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load candidate ranking."
-        );
-      }
     } finally {
       setRankingLoading(false);
     }
@@ -470,7 +403,10 @@ function App() {
     setError("");
     setSuccessMessage("");
 
+    setCandidate(null);
+    setAnalysisError("");
     setRanking([]);
+    setRankingJobId("");
     setRankingError("");
     setShowRanking(false);
 
@@ -1464,6 +1400,47 @@ function App() {
             display: none;
           }
         }
+        .savedCandidate {
+          background: #fff;
+          border: 1px solid #e8ebf2;
+          border-radius: 14px;
+          padding: 18px 20px;
+          margin: 24px 0;
+        }
+
+        .savedRow {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 12px;
+          align-items: center;
+          justify-content: space-between;
+        }
+
+        .savedRow label {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          font-size: 13px;
+          flex: 1 1 200px;
+        }
+
+        .savedRow input,
+        .rankingSection select {
+          padding: 9px 10px;
+          border: 1px solid #d7dce6;
+          border-radius: 8px;
+          background: #fff;
+        }
+
+        .savedMeta {
+          color: #64748b;
+          font-size: 12px;
+          overflow-wrap: anywhere;
+        }
+
+        .rankingCard {
+          overflow-x: auto;
+        }
       `}</style>
 
       <div className="app">
@@ -1581,7 +1558,7 @@ function App() {
                         </h3>
 
                         <p>
-                          Upload a PDF resume up
+                          Upload a PDF or DOCX resume up
                           to 10 MB. TalentLens
                           will extract your
                           education, skills,
@@ -1595,13 +1572,13 @@ function App() {
                             fileInputRef.current?.click()
                           }
                         >
-                          Choose PDF
+                          Choose file
                         </button>
 
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept=".pdf,application/pdf"
+                          accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                           onChange={handleFileChange}
                           style={{
                             display: "none",
@@ -1615,7 +1592,7 @@ function App() {
                       <div className="fileCard">
 
                         <div className="pdfIcon">
-                          PDF
+                          {fileName.toLowerCase().endsWith(".docx") ? "DOC" : "PDF"}
                         </div>
 
                         <div className="fileInfo">
@@ -1630,7 +1607,7 @@ function App() {
                               1024 /
                               1024
                             ).toFixed(2)}{" "}
-                            MB • PDF resume
+                            MB • resume
                           </div>
 
                         </div>
@@ -1760,6 +1737,20 @@ function App() {
 
           </section>
 
+          {candidate && (
+            <CandidateCard
+              key={candidate.id}
+              candidate={candidate}
+              analysisError={analysisError}
+              onSaved={(saved) => {
+                setCandidate(saved);
+                setResume((r) => ({ ...r, name: saved.name, email: saved.email }));
+                void loadCandidateRanking(rankingJobId, false);
+              }}
+              onViewRanking={() => loadCandidateRanking()}
+            />
+          )}
+
           {analysis && (
 
             <section
@@ -1782,7 +1773,7 @@ function App() {
                 <button
                   type="button"
                   className="rankingButton"
-                  onClick={loadCandidateRanking}
+                  onClick={() => loadCandidateRanking()}
                   disabled={rankingLoading}
                 >
                   {rankingLoading
@@ -1820,7 +1811,7 @@ function App() {
 
                     <div className="candidateName">
                       {resume.name ||
-                        "Candidate"}
+                        "Name not detected"}
                     </div>
 
                     <div className="candidateContact">
@@ -2417,16 +2408,26 @@ function App() {
 
                   <p>
                     Candidates ranked from highest
-                    to lowest based on the backend
-                    ranking algorithm.
+                    to lowest AI match score.
                   </p>
+
+                  <select
+                    aria-label="Filter ranking by job"
+                    value={rankingJobId}
+                    onChange={(event) => loadCandidateRanking(event.target.value)}
+                  >
+                    <option value="">All jobs</option>
+                    {jobs.map((job) => (
+                      <option key={job._id} value={job._id}>{job.title}</option>
+                    ))}
+                  </select>
 
                 </div>
 
                 <button
                   type="button"
                   className="clearButton"
-                  onClick={loadCandidateRanking}
+                  onClick={() => loadCandidateRanking()}
                   disabled={rankingLoading}
                 >
                   {rankingLoading
@@ -2526,10 +2527,7 @@ function App() {
                           return (
 
                             <tr
-                              key={
-                                candidate.candidateId ||
-                                `${candidate.candidateName}-${rank}`
-                              }
+                              key={`${candidate.candidateId}-${rank}`}
                             >
 
                               <td>
@@ -2556,7 +2554,7 @@ function App() {
 
                                 <div className="rankCandidateName">
                                   {candidate.candidateName ||
-                                    "Candidate"}
+                                    "Name not detected"}
                                 </div>
 
                                 <div
@@ -2565,6 +2563,8 @@ function App() {
                                     fontSize: "12px",
                                   }}
                                 >
+                                  {candidate.jobTitle}
+                                  <br />
                                   Candidate ID:{" "}
                                   {candidate.candidateId ||
                                     "N/A"}

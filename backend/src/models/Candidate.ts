@@ -1,87 +1,41 @@
-import mongoose, { Document, Schema } from "mongoose";
+import mongoose, { Schema, type InferSchemaType } from "mongoose";
 
-export interface ICandidate extends Document {
-  name: string;
-  email: string;
-  phone: string;
-  degree: string;
-  branch: string;
-  skills: string[];
-  education: string[];
-  experience: string[];
-  projects: string[];
-  resumeId?: mongoose.Types.ObjectId;
-  createdAt: Date;
-  updatedAt: Date;
-}
+const text = { type: String, default: "", trim: true };
+const strings = { type: [String], default: [] };
 
-const candidateSchema = new Schema<ICandidate>(
+const candidateSchema = new Schema(
   {
-    name: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    email: {
-      type: String,
-      default: "",
-      trim: true,
-      lowercase: true,
-    },
-
-    phone: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    degree: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    branch: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    skills: {
-      type: [String],
-      default: [],
-    },
-
-    education: {
-      type: [String],
-      default: [],
-    },
-
-    experience: {
-      type: [String],
-      default: [],
-    },
-
-    projects: {
-      type: [String],
-      default: [],
-    },
-
-    resumeId: {
-      type: Schema.Types.ObjectId,
-      ref: "Resume",
-      required: false,
-    },
+    fullName: text, // empty means "Name not detected"
+    nameSource: { type: String, enum: ["parsed", "ai", "manual", "none"], default: "none" },
+    // Left unset (not "") when unknown, so the unique index only covers real addresses.
+    email: { type: String, trim: true, lowercase: true },
+    phone: text,
+    location: text,
+    profileSummary: text,
+    degree: text,
+    branch: text,
+    university: text,
+    graduationYear: { type: Number, default: null },
+    cgpa: { type: Number, default: null, min: 0, max: 10 },
+    technicalSkills: strings,
+    softSkills: strings,
+    education: strings,
+    experience: strings,
+    projects: strings,
+    certifications: strings,
+    linkedin: text,
+    github: text,
+    portfolio: text,
+    resumeIds: [{ type: Schema.Types.ObjectId, ref: "Resume" }],
   },
-  {
-    timestamps: true,
-  }
+  { timestamps: true },
 );
 
-candidateSchema.index({ email: 1 });
-
-export const Candidate = mongoose.model<ICandidate>(
-  "Candidate",
-  candidateSchema
+candidateSchema.index(
+  { email: 1 },
+  { name: "email_unique", unique: true, partialFilterExpression: { email: { $gt: "" } } },
 );
+candidateSchema.index({ createdAt: -1 });
+
+export type CandidateData = InferSchemaType<typeof candidateSchema>;
+export const Candidate = mongoose.model("Candidate", candidateSchema);

@@ -1,102 +1,30 @@
-import mongoose, { Document, Schema } from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
-export interface IJobSkill {
-  name: string;
-  required: boolean;
-}
+const strings = { type: [String], default: [] };
 
-export interface IJob extends Document {
-  title: string;
-  domain: string;
-  description: string;
-  education: string[];
-  experience: string[];
-  requiredSkills: string[];
-  preferredSkills: string[];
-  responsibilities: string[];
-  skills: IJobSkill[];
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-const jobSkillSchema = new Schema<IJobSkill>(
+// Keeps every field of the earlier schema, so seeded jobs stay readable.
+const jobSchema = new Schema(
   {
-    name: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    required: {
-      type: Boolean,
-      default: true,
-    },
+    title: { type: String, required: true, trim: true },
+    companyName: { type: String, default: "" },
+    department: { type: String, default: "" },
+    domain: { type: String, default: "General", trim: true },
+    description: { type: String, default: "" },
+    education: strings,
+    experience: strings,
+    requiredSkills: strings,
+    preferredSkills: strings,
+    responsibilities: strings,
+    skills: [{ _id: false, name: { type: String, required: true }, required: { type: Boolean, default: true } }],
+    location: { type: String, default: "" },
+    employmentType: { type: String, default: "" },
+    status: { type: String, enum: ["active", "archived"], default: "active" },
+    fingerprint: { type: String }, // identifies the same title + description on repeat analyses
   },
-  {
-    _id: false,
-  }
+  { timestamps: true },
 );
 
-const jobSchema = new Schema<IJob>(
-  {
-    title: {
-      type: String,
-      required: true,
-      trim: true,
-    },
+jobSchema.index({ title: 1, domain: 1 });
+jobSchema.index({ fingerprint: 1 }, { name: "fingerprint_unique", unique: true, sparse: true });
 
-    domain: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    description: {
-      type: String,
-      default: "",
-    },
-
-    education: {
-      type: [String],
-      default: [],
-    },
-
-    experience: {
-      type: [String],
-      default: [],
-    },
-
-    requiredSkills: {
-      type: [String],
-      default: [],
-    },
-
-    preferredSkills: {
-      type: [String],
-      default: [],
-    },
-
-    responsibilities: {
-      type: [String],
-      default: [],
-    },
-
-    skills: {
-      type: [jobSkillSchema],
-      default: [],
-    },
-  },
-  {
-    timestamps: true,
-  }
-);
-
-jobSchema.index({
-  title: 1,
-  domain: 1,
-});
-
-export const Job = mongoose.model<IJob>(
-  "Job",
-  jobSchema
-);
+export const Job = mongoose.model("Job", jobSchema);

@@ -1,14 +1,14 @@
 {
-  "name": "backend",
+  "name": "talentlens-backend",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
   "scripts": {
-    "test": "echo Tests coming soon",
     "dev": "tsx watch src/app.ts",
     "build": "tsc",
     "start": "node dist/app.js",
-    "seed": "tsx src/seed/seedDatabase.ts"
+    "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
+    "seed": "tsx src/seed/seedDatabase.ts",
+    "verify:db": "tsx src/scripts/verifyDatabase.ts"
   },
   "keywords": [],
   "author": "",
@@ -22,7 +22,8 @@
     "mammoth": "^1.12.1",
     "mongoose": "^9.9.3",
     "multer": "^2.2.0",
-    "pdf-parse": "^2.4.5"
+    "pdf-parse": "^2.4.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
@@ -31,5 +32,8 @@
     "@types/node": "^26.2.0",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

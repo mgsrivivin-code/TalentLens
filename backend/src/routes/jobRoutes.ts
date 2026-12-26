@@ -1,8 +1,17 @@
 import { Router } from "express";
-import { processJobDescription } from "../controllers/jobController.js";
+import { Job } from "../models/Job.js";
+import { HttpError, requireObjectId } from "../utils/http.js";
 
 const router = Router();
 
-router.post("/", processJobDescription);
+router.get("/", async (_req, res) => {
+  const jobs = await Job.find().sort({ createdAt: -1 }).limit(200).lean();
+  res.json({ success: true, jobs });
+});
+router.get("/:id", async (req, res) => {
+  const job = await Job.findById(requireObjectId(req.params.id, "job id")).lean();
+  if (!job) throw new HttpError(404, "Job not found.");
+  res.json({ success: true, job });
+});
 
 export default router;

@@ -1,203 +1,62 @@
-import mongoose from "mongoose";
-import RankingHistory from "../models/RankingHistory.js";
+import { Application } from "../models/Application.js";
+import { Assessment } from "../models/Assessment.js";
+import { Candidate } from "../models/Candidate.js";
+import { Job } from "../models/Job.js";
 
-export interface RankingCandidate {
+export interface RankingRow {
   rank: number;
   candidateId: string;
   candidateName: string;
+  email: string;
+  jobId: string;
+  jobTitle: string;
   matchScore: number;
   matchedSkills: string[];
   missingSkills: string[];
   recommendation: string;
+  applicationStatus: string;
 }
 
-function toNumber(value: unknown): number {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : 0;
-  }
+/** One row per application, using its latest assessment and the candidate's current name. */
+export async function getRanking(jobId?: string): Promise<RankingRow[]> {
+  const applications = await Application.find({ ...(jobId ? { jobId } : {}), assessmentId: { $ne: null } }).lean();
+  const [assessments, candidates, jobs] = await Promise.all([
+    Assessment.find({ _id: { $in: applications.map((a) => a.assessmentId) } }).lean(),
+    Candidate.find({ _id: { $in: applications.map((a) => a.candidateId) } }).lean(),
+    Job.find({ _id: { $in: applications.map((a) => a.jobId) } }).lean(),
+  ]);
+  const byId = <T extends { _id: unknown }>(docs: T[]) => new Map(docs.map((d) => [String(d._id), d]));
+  const assessmentMap = byId(assessments);
+  const candidateMap = byId(candidates);
+  const jobMap = byId(jobs);
 
-  if (typeof value === "string") {
-    const parsed = Number(value);
+  const rows = applications.flatMap((application) => {
+    const assessment = assessmentMap.get(String(application.assessmentId));
+    const candidate = candidateMap.get(String(application.candidateId));
+    if (!assessment || !candidate) return [];
+    return [{
+      rank: 0,
+      candidateId: String(candidate._id),
+      candidateName: candidate.fullName ?? "",
+      email: candidate.email ?? "",
+      jobId: String(application.jobId),
+      jobTitle: jobMap.get(String(application.jobId))?.title ?? "",
+      matchScore: assessment.matchScore,
+      matchedSkills: assessment.matchedSkills,
+      missingSkills: assessment.missingSkills,
+      recommendation: assessment.recommendation ?? "",
+      applicationStatus: application.applicationStatus,
+      appliedAt: application.applicationDate.getTime(),
+    }];
+  });
 
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
+  // Ties: more matched skills, fewer missing skills, then earlier application.
+  rows.sort((a, b) =>
+    b.matchScore - a.matchScore ||
+    b.matchedSkills.length - a.matchedSkills.length ||
+    a.missingSkills.length - b.missingSkills.length ||
+    a.appliedAt - b.appliedAt ||
+    a.candidateId.localeCompare(b.candidateId));
 
-  return 0;
-}
-
-function toString(
-  value: unknown,
-  fallback = ""
-): string {
-  if (
-    typeof value === "string" &&
-    value.trim()
-  ) {
-    return value.trim();
-  }
-
-  return fallback;
-}
-
-function toStringArray(
-  value: unknown
-): string[] {
-  if (Array.isArray(value)) {
-    return value
-      .filter(
-        (item): item is string =>
-          typeof item === "string"
-      )
-      .map((item) => item.trim())
-      .filter(Boolean);
-  }
-
-  if (typeof value === "string") {
-    return value
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean);
-  }
-
-  return [];
-}
-
-function getRecommendation(
-  recommendation: string,
-  score: number
-): string {
-  if (recommendation) {
-    return recommendation;
-  }
-
-  if (score >= 8.5) {
-    return "Highly Recommended";
-  }
-
-  if (score >= 7) {
-    return "Recommended";
-  }
-
-  if (score >= 5) {
-    return "Consider for Screening";
-  }
-
-  return "Needs Improvement";
-}
-
-export async function generateCandidateRanking(
-  jobId?: string
-): Promise<RankingCandidate[]> {
-  try {
-    if (mongoose.connection.readyState !== 1) {
-      throw new Error(
-        "MongoDB is not connected."
-      );
-    }
-
-    /*
-     * RankingHistory contains the actual resume
-     * analysis results.
-     */
-    const query: Record<string, unknown> = {};
-
-    /*
-     * Only use jobId if it exists in your
-     * RankingHistory schema.
-     */
-    if (jobId) {
-      query.jobId = jobId;
-    }
-
-    const history =
-      await RankingHistory.find(query)
-        .sort({
-          matchScore: -1,
-          createdAt: -1,
-        })
-        .lean();
-
-    if (!history.length) {
-      return [];
-    }
-
-    const ranking: RankingCandidate[] =
-      history
-        .map((item) => {
-          /*
-           * Keep matchScore on a 0-10 scale.
-           *
-           * Gemini:
-           * 8.7 -> 8.7
-           * 7.5 -> 7.5
-           */
-          let matchScore =
-            toNumber(item.matchScore);
-
-          matchScore = Math.max(
-            0,
-            Math.min(10, matchScore)
-          );
-
-          matchScore =
-            Math.round(matchScore * 10) / 10;
-
-          return {
-            rank: 0,
-
-            candidateId:
-              toString(item.candidateId) ||
-              String(item._id),
-
-            candidateName:
-              toString(
-                item.candidateName,
-                "Candidate"
-              ),
-
-            matchScore,
-
-            matchedSkills:
-              toStringArray(
-                item.matchedSkills
-              ),
-
-            missingSkills:
-              toStringArray(
-                item.missingSkills
-              ),
-
-            recommendation:
-              getRecommendation(
-                toString(item.recommendation),
-                matchScore
-              ),
-          };
-        })
-        .sort(
-          (a, b) =>
-            b.matchScore - a.matchScore
-        );
-
-    ranking.forEach(
-      (candidate, index) => {
-        candidate.rank = index + 1;
-      }
-    );
-
-    return ranking;
-  } catch (error) {
-    console.error(
-      "Candidate ranking generation error:",
-      error
-    );
-
-    throw error;
-  }
-}
-
-export async function getLatestCandidateRanking(): Promise<
-  RankingCandidate[]
-> {
-  return generateCandidateRanking();
+  return rows.map(({ appliedAt: _appliedAt, ...row }, index) => ({ ...row, rank: index + 1 }));
 }

@@ -1,41 +1,14 @@
 import mongoose from "mongoose";
+import { env } from "./env.js";
 
-export async function connectDatabase(): Promise<void> {
-  const mongoUri = process.env.MONGODB_URI;
-
-  if (!mongoUri) {
-    throw new Error("MONGODB_URI is not defined in the .env file.");
-  }
-
-  try {
-    await mongoose.connect(mongoUri);
-
-    console.log("MongoDB connected successfully.");
-    console.log("Database: talentlens");
-  } catch (error) {
-    console.error("MongoDB connection failed.");
-
-    if (error instanceof Error) {
-      console.error(error.message);
-    } else {
-      console.error(error);
-    }
-
-    throw error;
-  }
+/** The only place the application opens a MongoDB connection. */
+export async function connectDatabase(uri: string = env.mongoUri): Promise<void> {
+  mongoose.connection.on("error", (error: Error) => console.error("MongoDB error:", error.message));
+  mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+  console.log(`MongoDB connected (database: ${mongoose.connection.name})`);
 }
 
 export async function disconnectDatabase(): Promise<void> {
-  try {
-    await mongoose.disconnect();
-    console.log("MongoDB disconnected.");
-  } catch (error) {
-    console.error("MongoDB disconnect failed.");
-
-    if (error instanceof Error) {
-      console.error(error.message);
-    } else {
-      console.error(error);
-    }
-  }
+  await mongoose.disconnect();
 }

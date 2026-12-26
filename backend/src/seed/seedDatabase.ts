@@ -416,35 +416,32 @@ async function seedDatabase(): Promise<void> {
 
     console.log("Connected to MongoDB.");
 
-    await Skill.deleteMany({});
-    await Job.deleteMany({});
+    // Adds only what is missing. Existing jobs and skills are never deleted or changed.
+    let addedSkills = 0;
+    for (const skill of skills) {
+      const result = await Skill.updateOne({ name: skill.name }, { $setOnInsert: skill }, { upsert: true });
+      addedSkills += result.upsertedCount;
+    }
 
-    await Skill.insertMany(skills);
+    let addedJobs = 0;
+    for (const job of jobs) {
+      const result = await Job.updateOne(
+        { title: job.title, domain: job.domain },
+        {
+          $setOnInsert: {
+            ...job,
+            skills: [
+              ...job.requiredSkills.map((name) => ({ name, required: true })),
+              ...job.preferredSkills.map((name) => ({ name, required: false })),
+            ],
+          },
+        },
+        { upsert: true },
+      );
+      addedJobs += result.upsertedCount;
+    }
 
-    const jobsWithSkills = jobs.map((job) => ({
-      ...job,
-      skills: [
-        ...job.requiredSkills.map((name) => ({
-          name,
-          required: true,
-        })),
-        ...job.preferredSkills.map((name) => ({
-          name,
-          required: false,
-        })),
-      ],
-    }));
-
-    await Job.insertMany(jobsWithSkills);
-
-    console.log(
-      `Inserted ${skills.length} skills.`
-    );
-
-    console.log(
-      `Inserted ${jobsWithSkills.length} jobs.`
-    );
-
+    console.log(`Added ${addedSkills} skills and ${addedJobs} jobs.`);
     console.log("Database seeding completed successfully.");
   } catch (error) {
     console.error("Database seeding failed.");
